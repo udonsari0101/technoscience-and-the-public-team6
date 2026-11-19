@@ -25,7 +25,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from ..ai import AIError, AIProvider, AIReply, AIUsage
@@ -608,6 +608,10 @@ class ConversationService:
                             model=getattr(self.provider, "model", None) or self.provider.name,
                             usage=getattr(exc, "usage", None) or AIUsage(), stop_reason="refusal")
         timing["ai_ms"] = round((time.perf_counter() - ai_started) * 1000)
+        one = bubbles.one_question(reply.text)  # never two questions at once
+        if one != reply.text:
+            log.info("reply trimmed to one question conv=%s", conversation_id)
+            reply = replace(reply, text=one)
         if stream:
             stream.finish(reply.text)  # whatever the stream hadn't finished yet
         increments = _usage_increments(self.provider, reply.usage, model=reply.model,

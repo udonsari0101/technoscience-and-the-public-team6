@@ -16,4 +16,5 @@ AskPhilo가 Anthropic API에 보내는 system prompt 원문입니다. 앱은 시
 
 - `<!-- ... -->` 주석은 모델에 보내지 않으므로 메모용으로 자유롭게 쓸 수 있습니다.
 - 이 파일들은 매 요청마다 반복해서 보내므로(prompt caching 적용) 짧고 분명하게 유지하는 것이 좋습니다.
+- 답변의 질문은 하나 이하입니다. 프롬프트(`style.md`)로 정하고, 모델이 그래도 둘 이상 물으면 서버가 마지막 질문만 남깁니다(`askphilo/services/bubbles.py`의 `one_question`).
 - 이 폴더의 README.md는 모델에 보내지 않습니다.
