@@ -5,8 +5,8 @@ The same splitting runs in static/js/chat.js (keep the two in step):
   2. a sentence shorter than MIN_BUBBLE_CHARS rides along with the next one
      (the last one stays on its own, so streaming and reloads look the same)
 
-A reply asks at most one question (one_question): two questions at once are
-hard to answer, so only the last one is kept, while streaming too.
+A reply keeps one question sentence: the last immediate-safety question if
+present, otherwise the last question. Streaming uses the same selection.
 """
 
 from __future__ import annotations
@@ -20,6 +20,11 @@ _END = re.compile(r"([.?!…~]+)\s+")
 WEEKDAYS = "월화수목금토일"
 # Ends in a question mark; trailing !, ~, quotes, brackets or ㅎㅎ/ㅠㅠ still count.
 _QUESTION = re.compile(r"[?？][\s!?？~….\"'”’)\]ㄱ-ㅎㅏ-ㅣ]*$")
+# Match explicit checks about immediate safety, injury, or access to help.
+_SAFETY_QUESTION = re.compile(
+    r"안전한\s*(?:곳|장소)|(?:지금|당장|현재).*(?:안전|위험)"
+    r"|다친\s*(?:곳|데)|(?:지금|당장|바로|주변에).*도움을?\s*(?:청|요청|받)"
+)
 # "…물어봤어? 아니면 짐작한 거야?" is one either-or question split in two.
 _EITHER_OR = re.compile(r"^(아니면|아님|혹은)[\s,]")
 # A kept question that leaned on the dropped one ("그럼 넌 뭐라고 했어?").
@@ -51,19 +56,27 @@ def is_question(sentence: str) -> bool:
     return bool(_QUESTION.search(sentence))
 
 
+def _preferred_question(parts: list[str], asks: list[int]) -> int:
+    return next((i for i in reversed(asks) if _SAFETY_QUESTION.search(parts[i])), asks[-1])
+
+
 def keep_one_question(parts: list[str]) -> list[str]:
-    """Drop every question sentence but the last one (statements are kept)."""
+    """Keep all statements and prefer a question about immediate safety."""
     asks = [i for i, s in enumerate(parts) if is_question(s)]
     if len(asks) <= 1:
         return list(parts)
-    last = asks[-1]
-    kept = parts[last]
-    if last - 1 in asks:  # right after another question
+    chosen = _preferred_question(parts, asks)
+    kept = parts[chosen]
+    if chosen - 1 in asks:  # right after another question
+        previous = parts[chosen - 1]
         if _EITHER_OR.match(kept):
-            kept = re.sub(r"[?？]+[\s!~…]*$", "", parts[last - 1]) + ", " + kept
+            if _SAFETY_QUESTION.search(kept) and not _SAFETY_QUESTION.search(previous):
+                kept = _EITHER_OR.sub("", kept).lstrip(" ,")
+            else:
+                kept = re.sub(r"[?？]+[\s!~…]*$", "", previous) + ", " + kept
         else:
             kept = _LEAD_IN.sub("", kept)
-    return [kept if i == last else s for i, s in enumerate(parts) if i == last or i not in asks]
+    return [kept if i == chosen else s for i, s in enumerate(parts) if i == chosen or i not in asks]
 
 
 def one_question(text: str) -> str:
@@ -79,12 +92,11 @@ def one_question(text: str) -> str:
 
 
 def _settled(parts: list[str]) -> list[str]:
-    """What one_question can no longer change: with a question seen, the
-    statements before it (a later question would only drop that one)."""
+    """Return the prefix that cannot change when later questions arrive."""
     asks = [i for i, s in enumerate(parts) if is_question(s)]
     if not asks:
         return list(parts)
-    return [s for s in parts[: asks[-1]] if not is_question(s)]
+    return [s for s in parts[:_preferred_question(parts, asks)] if not is_question(s)]
 
 
 class SentenceStream:
